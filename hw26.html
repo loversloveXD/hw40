@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Recorder</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f0f0f0;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        #video {
+            width: 100%;
+            max-width: 500px;
+            background: #000;
+            border-radius: 8px;
+            display: block;
+            margin: 20px auto;
+        }
+        .controls {
+            text-align: center;
+            margin: 20px 0;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            font-size: 16px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            background-color: #007bff;
+            color: white;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        button:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+        #recordings {
+            margin-top: 30px;
+        }
+        .recording-item {
+            background: #f9f9f9;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .recording-item video {
+            max-width: 200px;
+            margin-right: 10px;
+        }
+        .recording-item a {
+            background-color: #28a745;
+            color: white;
+            padding: 8px 15px;
+            text-decoration: none;
+            border-radius: 5px;
+            margin: 0 5px;
+        }
+        .recording-item button {
+            background-color: #dc3545;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Video Recorder</h1>
+        
+        <video id="video" autoplay muted></video>
+        
+        <div class="controls">
+            <button id="startBtn" onclick="startRecording()">Start Recording</button>
+            <button id="stopBtn" onclick="stopRecording()" disabled>Stop Recording</button>
+        </div>
+        
+        <div id="recordings">
+            <h2>Saved Recordings</h2>
+            <div id="recordingsList"></div>
+        </div>
+    </div>
+
+    <script>
+        let mediaStream;
+        let mediaRecorder;
+        let recordedChunks = [];
+
+        async function startRecording() {
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+                document.getElementById('video').srcObject = mediaStream;
+                
+                mediaRecorder = new MediaRecorder(mediaStream);
+                recordedChunks = [];
+                
+                mediaRecorder.ondataavailable = (event) => {
+                    recordedChunks.push(event.data);
+                };
+                
+                mediaRecorder.onstop = saveRecording;
+                mediaRecorder.start();
+                
+                document.getElementById('startBtn').disabled = true;
+                document.getElementById('stopBtn').disabled = false;
+            } catch (error) {
+                alert('Error accessing camera: ' + error.message);
+            }
+        }
+
+        function stopRecording() {
+            mediaRecorder.stop();
+            mediaStream.getTracks().forEach(track => track.stop());
+            
+            document.getElementById('startBtn').disabled = false;
+            document.getElementById('stopBtn').disabled = true;
+        }
+
+        function saveRecording() {
+            const blob = new Blob(recordedChunks, { type: 'video/webm' });
+            const timestamp = new Date().toLocaleString();
+            const recording = { blob, timestamp };
+            
+            let recordings = JSON.parse(localStorage.getItem('recordings')) || [];
+            recordings.push({
+                timestamp: timestamp,
+                size: blob.size
+            });
+            localStorage.setItem('recordings', JSON.stringify(recordings));
+            localStorage.setItem('recording_' + timestamp, blob);
+            
+            displayRecordings();
+        }
+
+        function displayRecordings() {
+            const recordings = JSON.parse(localStorage.getItem('recordings')) || [];
+            const recordingsList = document.getElementById('recordingsList');
+            recordingsList.innerHTML = '';
+            
+            recordings.forEach((recording, index) => {
+                const div = document.createElement('div');
+                div.className = 'recording-item';
+                
+                const video = document.createElement('video');
+                video.controls = true;
+                const blob = localStorage.getItem('recording_' + recording.timestamp);
+                if (blob) {
+                    video.src = blob;
+                }
+                
+                const info = document.createElement('div');
+                info.innerHTML = `<p>${recording.timestamp}<br>(${(recording.size / 1024 / 1024).toFixed(2)} MB)</p>`;
+                
+                const downloadBtn = document.createElement('a');
+                downloadBtn.href = '#';
+                downloadBtn.textContent = 'Download';
+                downloadBtn.onclick = () => downloadRecording(recording.timestamp);
+                
+                const deleteBtn = document.createElement('button');
+                deleteBtn.textContent = 'Delete';
+                deleteBtn.onclick = () => deleteRecording(recording.timestamp, index);
+                
+                div.appendChild(video);
+                div.appendChild(info);
+                div.appendChild(downloadBtn);
+                div.appendChild(deleteBtn);
+                recordingsList.appendChild(div);
+            });
+        }
+
+        function downloadRecording(timestamp) {
+            const blob = localStorage.getItem('recording_' + timestamp);
+            if (blob) {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `video_${timestamp}.webm`;
+                a.click();
+                URL.revokeObjectURL(url);
+            }
+        }
+
+        function deleteRecording(timestamp, index) {
+            localStorage.removeItem('recording_' + timestamp);
+            let recordings = JSON.parse(localStorage.getItem('recordings')) || [];
+            recordings.splice(index, 1);
+            localStorage.setItem('recordings', JSON.stringify(recordings));
+            displayRecordings();
+        }
+
+        displayRecordings();
+    </script>
+</body>
+</html>
